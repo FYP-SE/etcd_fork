@@ -37,6 +37,16 @@ func withHeirRaftEnabled(c *e2e.EtcdProcessClusterConfig) {
 	c.ServerConfig.ExperimentalHeirLease = true // DESIGN_UPDATE.md D2
 }
 
+// withHeirRaftISREnabled is the heirraft-final flag set (election, lease,
+// graceful handover; log-priority OFF) plus the O7 --experimental-heir-isr.
+func withHeirRaftISREnabled(c *e2e.EtcdProcessClusterConfig) {
+	c.ServerConfig.ExperimentalHeirElection = true
+	c.ServerConfig.ExperimentalHeirLease = true
+	c.ServerConfig.ExperimentalGracefulHandover = true
+	c.ServerConfig.ExperimentalHeirLogPriority = false
+	c.ServerConfig.ExperimentalHeirISR = true
+}
+
 // HeirRaftFailover is T6.3: run the robustness (linearizability/watch
 // guarantee) suite against a HeirRaft-enabled build under repeated
 // failover injection. Reuses failpoint.KillFailpoint (SIGKILL + restart of
@@ -64,7 +74,7 @@ func HeirRaftFailover(_ *testing.T) []TestScenario {
 }
 
 // HeirRaftNetworkFaults checks linearizability and watch ordering when peer
-// messages are dropped, delayed or blackholed, for both stock and HeirRaft.
+// messages are dropped, delayed or blackholed, for stock, HeirRaft and HeirRaftISR (O7).
 // The faults are injected by the e2e peer proxy, which sits above TCP: a
 // dropped chunk is lost from the byte stream and is not retransmitted by
 // TCP, so any recovery has to come from rafthttp reconnecting and Raft's
@@ -84,6 +94,7 @@ func HeirRaftNetworkFaults(_ *testing.T) []TestScenario {
 	}{
 		{"Stock", nil},
 		{"HeirRaft", []e2e.EPClusterOption{withHeirRaftEnabled}},
+		{"HeirRaftISR", []e2e.EPClusterOption{withHeirRaftISREnabled}},
 	}
 	var out []TestScenario
 	for _, arm := range arms {

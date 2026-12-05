@@ -333,6 +333,11 @@ type Config struct {
 	// ExperimentalGracefulHandover proactively transfers leadership to the
 	// heir once the leader's own stability score degrades for long enough.
 	ExperimentalGracefulHandover bool `json:"experimental-graceful-handover"`
+	// ExperimentalHeirISR (O7, heirraft-isr) makes a leader commit need the
+	// announced heir's ack in addition to a strict quorum, and relaxes the
+	// vote rule for the heir a voter believes the leader announced. Requires
+	// ExperimentalHeirElection.
+	ExperimentalHeirISR bool `json:"experimental-heir-isr"`
 	// ExperimentalHeirConfig overrides HeirRaft's tunables (DESIGN.md §5),
 	// e.g. "freshness-slack=1,heir-sync-grace=10". Keys left unset keep
 	// raft.Config's own defaults. See server/config.ParseHeirTunables for
@@ -717,6 +722,7 @@ func (cfg *Config) AddFlags(fs *flag.FlagSet) {
 	fs.BoolVar(&cfg.ExperimentalHeirRTTRank, "experimental-heir-rtt-rank", cfg.ExperimentalHeirRTTRank, "Rank healthy HeirRaft heir candidates by the leader's peer RTT, lowest first (DESIGN_UPDATE.md E8). Requires --experimental-heir-election.")
 	fs.BoolVar(&cfg.ExperimentalHeirLease, "experimental-heir-lease", cfg.ExperimentalHeirLease, "Enable the HeirRaft heir lease: voters accept the announced heir early once they too have lost the leader (DESIGN_UPDATE.md D2). Requires --experimental-heir-election.")
 	fs.BoolVar(&cfg.ExperimentalGracefulHandover, "experimental-graceful-handover", cfg.ExperimentalGracefulHandover, "Enable HeirRaft proactive leadership transfer to the heir on leader score degradation (DESIGN.md §2.6).")
+	fs.BoolVar(&cfg.ExperimentalHeirISR, "experimental-heir-isr", cfg.ExperimentalHeirISR, "O7 experimental: commit needs the heir's ack + strict quorum; relaxed vote for the believed heir. Requires --experimental-heir-election.")
 	fs.StringVar(&cfg.ExperimentalHeirConfig, "experimental-heir-config", cfg.ExperimentalHeirConfig, "Comma-separated key=value overrides for HeirRaft tunables (DESIGN.md §5), e.g. freshness-slack=1,heir-sync-grace=10. Unset keys keep raft.Config's own defaults.")
 
 	// security
@@ -1025,6 +1031,10 @@ func (cfg *Config) Validate() error {
 		if strings.TrimSpace(ep) == "" {
 			return errors.New("--discovery-endpoints must not contain empty endpoints")
 		}
+	}
+
+	if cfg.ExperimentalHeirISR && !cfg.ExperimentalHeirElection {
+		return errors.New("--experimental-heir-isr requires --experimental-heir-election")
 	}
 
 	if cfg.TickMs == 0 {

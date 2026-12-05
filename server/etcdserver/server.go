@@ -2338,6 +2338,9 @@ func (s *EtcdServer) monitorHeirRaftMetrics() {
 		heirCurrentHeir.Set(float64(status.Heir))
 		heirChangesTotal.Set(float64(status.HeirChurn))
 		heirGracefulHandoverTotal.Set(float64(status.GracefulHandoverCount))
+		heirISRHeirSeq.Set(float64(status.HeirSeq))
+		heirISRLagDropsTotal.Set(float64(status.HeirISRLagDrops))
+		heirISRBlockedIntervalsTotal.Set(float64(status.HeirISRBlockedIntervals))
 		heirNodeStabilityScore.Set(float64(s.heirRunner.Score()))
 		for name, h := range s.heirRunner.SignalHealth() {
 			heirSignalHealth.WithLabelValues(name).Set(h)

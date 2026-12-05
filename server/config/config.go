@@ -169,6 +169,9 @@ type ServerConfig struct {
 	// ExperimentalGracefulHandover enables proactive leadership transfer to
 	// the heir when the leader's own score degrades (DESIGN.md §2.6).
 	ExperimentalGracefulHandover bool
+	// ExperimentalHeirISR enables the O7 "heir in the commit set" variant
+	// (raft.Config.HeirISR). Requires ExperimentalHeirElection.
+	ExperimentalHeirISR bool
 	// ExperimentalHeirConfig is the raw --experimental-heir-config=<k=v,...>
 	// flag value; parsed into HeirTunables and applied onto raft.Config in
 	// bootstrap.go's raftConfig(). Empty string means every tunable is left

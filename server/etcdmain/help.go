@@ -177,6 +177,8 @@ Clustering:
     Rank healthy HeirRaft heir candidates by the leader's peer RTT, lowest first. Requires --experimental-heir-election.
   --experimental-graceful-handover 'false'
     Enable HeirRaft proactive leadership transfer to the heir on leader score degradation.
+  --experimental-heir-isr 'false'
+    O7 experimental: commit needs the heir's ack + strict quorum; relaxed vote for the believed heir. Requires --experimental-heir-election.
   --experimental-heir-config ''
     Comma-separated key=value overrides for HeirRaft tunables, e.g. freshness-slack=1,heir-sync-grace=10. Unset keys keep raft.Config's own defaults.
   --auto-compaction-retention '0'

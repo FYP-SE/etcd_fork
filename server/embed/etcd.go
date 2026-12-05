@@ -222,6 +222,7 @@ func StartEtcd(inCfg *Config) (e *Etcd, err error) {
 		ExperimentalHeirLease:             cfg.ExperimentalHeirLease,
 		ExperimentalHeirRTTRank:           cfg.ExperimentalHeirRTTRank,
 		ExperimentalGracefulHandover:      cfg.ExperimentalGracefulHandover,
+		ExperimentalHeirISR:               cfg.ExperimentalHeirISR,
 		ExperimentalHeirConfig:            cfg.ExperimentalHeirConfig,
 		Logger:                            cfg.logger,
 		ForceNewCluster:                   cfg.ForceNewCluster,

@@ -189,6 +189,48 @@ var (
 		Name:      "graceful_handover_total",
 		Help:      "The cumulative number of proactive leadership transfers this leader has triggered on score degradation (DESIGN.md §2.6).",
 	})
+	// O7 heirraft-isr observability (step 6a). The three isr_* gauges mirror
+	// raft BasicStatus counters polled by monitorHeirRaftMetrics (like
+	// heir_changes_total); the histograms are observed from the Ready loop.
+	heirISRHeirSeq = prometheus.NewGauge(prometheus.GaugeOpts{
+		Namespace: "etcd",
+		Subsystem: "heirraft",
+		Name:      "isr_heir_seq",
+		Help:      "The current leader's heir announcement sequence (O7, HeirISR), 0 with ISR off or when not leader.",
+	})
+	heirISRLagDropsTotal = prometheus.NewGauge(prometheus.GaugeOpts{
+		Namespace: "etcd",
+		Subsystem: "heirraft",
+		Name:      "isr_lag_drops_total",
+		Help:      "The cumulative number of heirs dropped for ack lag (O7 rule R6) by this raft instance.",
+	})
+	heirISRBlockedIntervalsTotal = prometheus.NewGauge(prometheus.GaugeOpts{
+		Namespace: "etcd",
+		Subsystem: "heirraft",
+		Name:      "isr_blocked_intervals_total",
+		Help:      "The cumulative number of heartbeat intervals in which the heir blocked commit (O7) on this raft instance.",
+	})
+	heirCommitLatencySeconds = prometheus.NewHistogram(prometheus.HistogramOpts{
+		Namespace: "etcd",
+		Subsystem: "heirraft",
+		Name:      "commit_latency_seconds",
+		Help:      "Leader-side latency from a raft entry being handed to storage to it being reported committed (observability only; all arms).",
+		Buckets:   prometheus.ExponentialBuckets(0.0005, 2, 15),
+	})
+	heirISRCommitPauseSeconds = prometheus.NewHistogram(prometheus.HistogramOpts{
+		Namespace: "etcd",
+		Subsystem: "heirraft",
+		Name:      "isr_commit_pause_seconds",
+		Help:      "Time from a leader heir announcement change to the next commit index advance (O7, HeirISR only).",
+		Buckets:   prometheus.ExponentialBuckets(0.0005, 2, 15),
+	})
+	heirISRNoHeirWindowSeconds = prometheus.NewHistogram(prometheus.HistogramOpts{
+		Namespace: "etcd",
+		Subsystem: "heirraft",
+		Name:      "isr_no_heir_window_seconds",
+		Help:      "Duration the leader had no heir between losing one and announcing the next (O7, HeirISR only).",
+		Buckets:   prometheus.ExponentialBuckets(0.0005, 2, 15),
+	})
 	fdUsed = prometheus.NewGauge(prometheus.GaugeOpts{
 		Namespace: "os",
 		Subsystem: "fd",
@@ -227,6 +269,12 @@ func init() {
 	prometheus.MustRegister(heirChangesTotal)
 	prometheus.MustRegister(heirNodeStabilityScore)
 	prometheus.MustRegister(heirGracefulHandoverTotal)
+	prometheus.MustRegister(heirISRHeirSeq)
+	prometheus.MustRegister(heirISRLagDropsTotal)
+	prometheus.MustRegister(heirISRBlockedIntervalsTotal)
+	prometheus.MustRegister(heirCommitLatencySeconds)
+	prometheus.MustRegister(heirISRCommitPauseSeconds)
+	prometheus.MustRegister(heirISRNoHeirWindowSeconds)
 	prometheus.MustRegister(fdUsed)
 	prometheus.MustRegister(fdLimit)
 

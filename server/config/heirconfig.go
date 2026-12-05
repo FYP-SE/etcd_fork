@@ -22,6 +22,8 @@ type HeirTunables struct {
 	HandoverThreshold uint8
 	DegradeWindow     int
 	HandoverCooldown  int
+	// ISRDropTicks is raft.Config.HeirISRDropTicks (O7); 0 = raft default.
+	ISRDropTicks int
 }
 
 // ParseHeirTunables parses the --experimental-heir-config=<k=v,...> flag
@@ -116,6 +118,17 @@ func ParseHeirTunables(s string) (HeirTunables, error) {
 				return HeirTunables{}, err
 			}
 			t.HandoverCooldown = v
+		case "isr-drop-ticks":
+			// O7 rule R6, in heartbeat intervals; only meaningful with
+			// --experimental-heir-isr.
+			v, err := parseInt(key, value)
+			if err != nil {
+				return HeirTunables{}, err
+			}
+			if v < 1 || v > 20 {
+				return HeirTunables{}, fmt.Errorf("experimental-heir-config: %s=%q: must be in [1,20]", key, value)
+			}
+			t.ISRDropTicks = v
 		default:
 			return HeirTunables{}, fmt.Errorf("experimental-heir-config: unrecognised key %q", key)
 		}

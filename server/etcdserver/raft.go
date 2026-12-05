@@ -178,6 +178,7 @@ func (r *raftNode) start(rh *raftReadyHandler) {
 	go func() {
 		defer r.onStop()
 		islead := false
+		tracker := newISRTracker()
 
 		for {
 			select {
@@ -216,6 +217,8 @@ func (r *raftNode) start(rh *raftReadyHandler) {
 						return
 					}
 				}
+				r.observeHeirISR(tracker, &rd)
+
 				committedEntries := rd.CommittedEntries
 				notifyc := make(chan struct{}, 1)
 				raftAdvancedC := make(chan struct{}, 1)
@@ -458,4 +461,35 @@ func (r *raftNode) advanceTicks(ticks int) {
 
 func (r *raftNode) ReadState() <-chan raft.ReadState {
 	return r.readStateC
+}
+
+// observeHeirISR feeds the observability tracker (leader append->commit
+// latency for every arm; heir-change commit pause and no-heir window with
+// HeirISR). Purely observational: it never alters the Ready or its handling.
+func (r *raftNode) observeHeirISR(t *isrTracker, rd *raft.Ready) {
+	in := isrReady{Entries: rd.Entries, Committed: rd.CommittedEntries}
+	if ss := rd.SoftState; ss != nil {
+		in.HasSoft = true
+		in.Lead = ss.Lead
+		in.Leader = rd.RaftState == raft.StateLeader
+		in.Heir, in.HeirSeq = ss.Heir, ss.HeirSeq
+	}
+	if !raft.IsEmptyHardState(rd.HardState) {
+		in.Commit = rd.HardState.GetCommit()
+	}
+	out := t.onReady(in, time.Now())
+	for _, d := range out.CommitLatencies {
+		heirCommitLatencySeconds.Observe(d.Seconds())
+	}
+	if out.PauseObserved {
+		heirISRCommitPauseSeconds.Observe(out.Pause.Seconds())
+		r.lg.Info("heir-isr commit pause",
+			zap.Uint64("heir-seq", out.PauseHeirSeq),
+			zap.Float64("pause-ms", float64(out.Pause)/float64(time.Millisecond)))
+	}
+	if out.WindowObserved {
+		heirISRNoHeirWindowSeconds.Observe(out.Window.Seconds())
+		r.lg.Info("heir-isr no-heir window",
+			zap.Float64("window-ms", float64(out.Window)/float64(time.Millisecond)))
+	}
 }

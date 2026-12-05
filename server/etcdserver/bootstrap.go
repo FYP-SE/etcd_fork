@@ -622,6 +622,8 @@ func raftConfig(cfg config.ServerConfig, id uint64, s *raft.MemoryStorage) (*raf
 	rc.HandoverThreshold = tunables.HandoverThreshold
 	rc.DegradeWindow = tunables.DegradeWindow
 	rc.HandoverCooldown = tunables.HandoverCooldown
+	rc.HeirISR = cfg.ExperimentalHeirISR
+	rc.HeirISRDropTicks = tunables.ISRDropTicks
 
 	return rc, runner
 }
