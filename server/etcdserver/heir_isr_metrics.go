@@ -56,7 +56,8 @@ type isrOut struct {
 
 // isrTracker is the observability bookkeeping for HeirRaft ISR (O7): leader
 // append->commit latency (all arms), the commit pause after an heir change
-// and the no-heir window (ISR only). It is purely observational and pure
+// (time from a heir announcement change, made while entries were uncommitted,
+// to the next commit advance) and the no-heir window (ISR only). It is purely observational and pure
 // state: the caller passes the time and acts on the returned isrOut. Not
 // safe for concurrent use (the Ready loop is single-goroutine).
 type isrTracker struct {
@@ -105,6 +106,7 @@ func (t *isrTracker) onReady(r isrReady, now time.Time) isrOut {
 		}
 	}
 
+	seqChanged := false
 	if r.HasSoft {
 		// A different leader/state, or a heir sequence that went backwards
 		// (new term, same node), is a new leadership: discard everything.
@@ -113,8 +115,9 @@ func (t *isrTracker) onReady(r isrReady, now time.Time) isrOut {
 		}
 		t.lead, t.leader = r.Lead, r.Leader
 		if t.leader && r.HeirSeq != t.heirSeq {
-			// New heir announcement.
-			t.pauseActive, t.pauseStart, t.pauseBase, t.pauseSeq = true, now, commit, r.HeirSeq
+			// New heir announcement. Whether it starts a commit pause is
+			// decided below, once this Ready's entries are accounted for.
+			seqChanged = true
 			switch {
 			case t.heir != 0 && r.Heir == 0:
 				t.windowActive, t.windowStart = true, now
@@ -138,6 +141,14 @@ func (t *isrTracker) onReady(r isrReady, now time.Time) isrOut {
 				out.CommitLatencies = append(out.CommitLatencies, now.Sub(ts))
 				delete(t.pending, e.GetIndex())
 			}
+		}
+		// A pause starts only if the leader has uncommitted entries, counting
+		// entries appended in this Ready and not those committed in it. With
+		// nothing pending the "pause" would just be idle time until the next
+		// write. A pause already running is kept (its start is not moved) when
+		// a later change arrives with nothing pending.
+		if seqChanged && len(t.pending) > 0 {
+			t.pauseActive, t.pauseStart, t.pauseBase, t.pauseSeq = true, now, commit, r.HeirSeq
 		}
 		if t.pauseActive && commit > t.pauseBase {
 			out.PauseObserved, out.Pause, out.PauseHeirSeq = true, now.Sub(t.pauseStart), t.pauseSeq

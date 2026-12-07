@@ -141,9 +141,18 @@ func TestIsrTracker_CommitLatencyMapBound(t *testing.T) {
 
 // ---- commit pause ----
 
+// softEnts is a leader/follower Ready with a SoftState that also appends the
+// given entries (so they count as uncommitted when a heir change is seen).
+func softEnts(leader bool, heir, seq, commit uint64, idx ...uint64) isrReady {
+	r := soft(leader, heir, seq, commit)
+	r.Entries = ents(idx...)
+	return r
+}
+
 func TestIsrTracker_PauseObservedOncePerChange(t *testing.T) {
 	tr := newISRTracker()
 	tr.onReady(soft(true, 0, 0, 10), at(0))
+	tr.onReady(isrReady{Entries: ents(11)}, at(50))
 	out := tr.onReady(soft(true, 2, 1, 10), at(100))
 	if out.PauseObserved {
 		t.Fatal("pause observed with no commit advance")
@@ -165,17 +174,77 @@ func TestIsrTracker_PauseObservedOncePerChange(t *testing.T) {
 func TestIsrTracker_PauseCommitFromCommittedEntries(t *testing.T) {
 	tr := newISRTracker()
 	tr.onReady(soft(true, 0, 0, 10), at(0))
-	tr.onReady(soft(true, 2, 1, 10), at(100))
+	tr.onReady(softEnts(true, 2, 1, 10, 11), at(100))
 	out := tr.onReady(isrReady{Committed: ents(11)}, at(130))
 	if !out.PauseObserved || out.Pause != 30*time.Millisecond {
 		t.Fatalf("got %+v, want pause 30ms", out)
 	}
 }
 
+// A heir change while nothing is uncommitted (e.g. bring-up before any write)
+// starts no pause: a later commit must not report the idle time as a pause.
+func TestIsrTracker_PauseNotStartedWithNothingPending(t *testing.T) {
+	tr := newISRTracker()
+	tr.onReady(soft(true, 0, 0, 10), at(0))
+	if out := tr.onReady(soft(true, 2, 1, 10), at(100)); out.PauseObserved {
+		t.Fatalf("pause observed at the change: %+v", out)
+	}
+	// First write arrives much later and commits.
+	tr.onReady(isrReady{Entries: ents(11)}, at(5900))
+	out := tr.onReady(isrReady{Committed: ents(11), Commit: 11}, at(5940))
+	if out.PauseObserved {
+		t.Fatalf("idle time observed as a pause: %+v", out)
+	}
+	if len(out.CommitLatencies) != 1 {
+		t.Fatalf("commit latency should still be observed: %+v", out)
+	}
+}
+
+// Entries appended in the same Ready as the change count as uncommitted.
+func TestIsrTracker_PauseStartsWithEntriesInSameReady(t *testing.T) {
+	tr := newISRTracker()
+	tr.onReady(soft(true, 0, 0, 10), at(0))
+	tr.onReady(softEnts(true, 2, 1, 10, 11), at(100))
+	out := tr.onReady(isrReady{Commit: 11}, at(150))
+	if !out.PauseObserved || out.Pause != 50*time.Millisecond || out.PauseHeirSeq != 1 {
+		t.Fatalf("got %+v, want pause 50ms seq 1", out)
+	}
+}
+
+// Entries committed in the same Ready as the change are no longer pending, so
+// they do not start a pause.
+func TestIsrTracker_PauseNotStartedWhenSameReadyCommitsEverything(t *testing.T) {
+	tr := newISRTracker()
+	tr.onReady(soft(true, 0, 0, 10), at(0))
+	tr.onReady(isrReady{Entries: ents(11)}, at(50))
+	r := soft(true, 2, 1, 10)
+	r.Committed = ents(11)
+	tr.onReady(r, at(100))
+	if out := tr.onReady(isrReady{Commit: 12}, at(200)); out.PauseObserved {
+		t.Fatalf("pause observed although nothing was pending: %+v", out)
+	}
+}
+
+// A later change with nothing pending does not drop or move an earlier pause
+// that is still running.
+func TestIsrTracker_PauseKeptWhenLaterChangeHasNothingPending(t *testing.T) {
+	tr := newISRTracker()
+	tr.onReady(soft(true, 0, 0, 10), at(0))
+	tr.onReady(softEnts(true, 2, 1, 10, 11), at(0))
+	// White-box: force an empty pending map at the second change (in practice
+	// only reachable after the isrMaxPending overflow clear).
+	clear(tr.pending)
+	tr.onReady(soft(true, 3, 2, 10), at(60))
+	out := tr.onReady(isrReady{Commit: 11}, at(100))
+	if !out.PauseObserved || out.Pause != 100*time.Millisecond || out.PauseHeirSeq != 1 {
+		t.Fatalf("got %+v, want 100ms from the first change, seq 1", out)
+	}
+}
+
 func TestIsrTracker_PauseOverwriteOnDoubleChange(t *testing.T) {
 	tr := newISRTracker()
 	tr.onReady(soft(true, 0, 0, 10), at(0))
-	tr.onReady(soft(true, 2, 1, 10), at(0))
+	tr.onReady(softEnts(true, 2, 1, 10, 11), at(0))
 	tr.onReady(soft(true, 3, 2, 10), at(60))
 	out := tr.onReady(isrReady{Commit: 11}, at(100))
 	if !out.PauseObserved || out.Pause != 40*time.Millisecond || out.PauseHeirSeq != 2 {
@@ -186,13 +255,13 @@ func TestIsrTracker_PauseOverwriteOnDoubleChange(t *testing.T) {
 func TestIsrTracker_PauseInertWithISROffAndOnFollower(t *testing.T) {
 	tr := newISRTracker()
 	// ISR off: SoftState Heir/HeirSeq stay 0 however the heir changes.
-	tr.onReady(soft(true, 0, 0, 10), at(0))
+	tr.onReady(softEnts(true, 0, 0, 10, 11), at(0))
 	tr.onReady(soft(true, 0, 0, 10), at(10))
 	if out := tr.onReady(isrReady{Commit: 11}, at(20)); out.PauseObserved || out.WindowObserved {
 		t.Fatalf("observed with ISR off: %+v", out)
 	}
 	// A follower never tracks a pause.
-	tr.onReady(soft(false, 2, 1, 11), at(30))
+	tr.onReady(softEnts(false, 2, 1, 11, 12), at(30))
 	if out := tr.onReady(isrReady{Commit: 12}, at(40)); out.PauseObserved {
 		t.Fatal("pause observed on a follower")
 	}
@@ -201,7 +270,7 @@ func TestIsrTracker_PauseInertWithISROffAndOnFollower(t *testing.T) {
 func TestIsrTracker_PauseResetOnLeadershipLoss(t *testing.T) {
 	tr := newISRTracker()
 	tr.onReady(soft(true, 0, 0, 10), at(0))
-	tr.onReady(soft(true, 2, 1, 10), at(0))
+	tr.onReady(softEnts(true, 2, 1, 10, 11), at(0))
 	tr.onReady(soft(false, 0, 0, 10), at(10))
 	tr.onReady(soft(true, 0, 0, 20), at(20))
 	if out := tr.onReady(isrReady{Commit: 21}, at(30)); out.PauseObserved {

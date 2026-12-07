@@ -221,7 +221,7 @@ var (
 		Namespace: "etcd",
 		Subsystem: "heirraft",
 		Name:      "isr_commit_pause_seconds",
-		Help:      "Time from a leader heir announcement change to the next commit index advance (O7, HeirISR only).",
+		Help:      "Time from a leader heir announcement change, made while entries were uncommitted, to the next commit index advance (O7, HeirISR only).",
 		Buckets:   prometheus.ExponentialBuckets(0.0005, 2, 15),
 	})
 	heirISRNoHeirWindowSeconds = prometheus.NewHistogram(prometheus.HistogramOpts{
